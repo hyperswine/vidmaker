@@ -41,9 +41,10 @@ use recorded instruments, so `NEOMUSIC_SAMPLES` must name NeoMusic's sample
 library and its SFZ maps (see NeoMusic's README).
 
 Measured on a Mac mini M4 at the default 768x432:
-- the first run compiles the screw's mesh (about 75 s) and caches it in
-  `.vidmaker-cache/`; later runs load it at once;
-- a frame takes about 6 s on one core.
+- the first run compiles the meshes (about 75 s for the screw, 15 s for the
+  lift) and caches them in `.vidmaker-cache/`; later runs load them at once;
+- a frame takes 3 to 5 s on one core, and frames render in parallel: 8 lift
+  frames took 10.7 s on all cores (4 fast, 6 slow), about 1.3 s a frame.
 
 Other commands and options:
 

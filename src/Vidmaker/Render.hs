@@ -18,6 +18,7 @@ import Codec.Picture (Image, PixelRGB8 (..), generateImage)
 import Control.Monad (forM_, when)
 import Control.Monad.ST (runST)
 import Data.Bits (shiftR, xor, (.&.))
+import Data.List (foldl')
 import qualified Data.Vector as V
 import qualified Data.Vector.Unboxed as U
 import qualified Data.Vector.Unboxed.Mutable as M
@@ -50,7 +51,7 @@ specular m t b n v l
     g1 c = 2 * c / (c + sqrt (alpha * alpha + (1 - alpha * alpha) * c * c))
 
 fresnel :: Material -> Double -> V3
-fresnel m c = matF0 m ^+^ (((1 - max 0 c) ** 5) *^ (V3 1 1 1 ^-^ matF0 m))
+fresnel m c = let x = 1 - max 0 c; x2 = x * x in matF0 m ^+^ ((x2 * x2 * x) *^ (V3 1 1 1 ^-^ matF0 m))
 
 -- | A repeatable number in [0, 1) from an integer.
 hash :: Int -> Double
@@ -84,47 +85,69 @@ bumped o p n
   where strength = matBump (objMaterial o)
 
 -- | Light leaving a point toward the viewer: each area light integrated over
--- its rectangle (4 x 4 jittered points), times how much of it reaches the
--- point, plus the world: along the GGX lobe for the sheen, and averaged over
--- the hemisphere for the matte colour, dimmed by the occlusion @ao@.
-shade :: Material -> (V3 -> V3) -> [(Light, V3 -> Double)] -> Double -> Int -> V3 -> V3 -> V3 -> V3 -> V3
-shade m worldAt ls ao k tangentHint p n v =
+-- its rectangle, times how much of it reaches the point, plus the world:
+-- along the GGX lobe for the sheen, and averaged over the hemisphere for the
+-- matte colour, dimmed by the occlusion @ao@.
+--
+-- A light is sampled on a jittered 4 x 4 grid shared by the four subpixels
+-- of a pixel: subpixel @cell@ (0..3) takes four of the sixteen cells, so the
+-- averaged pixel gets all sixteen. Written as strict loops: this is the
+-- renderer's inner loop.
+shade :: Material -> (V3 -> V3) -> [(Light, V3 -> Double)] -> Double -> Int -> Int -> V3 -> V3 -> V3 -> V3 -> V3
+shade m worldAt ls ao k cell tangentHint p n v =
   let t = normalize (tangentHint ^-^ (dot tangentHint n *^ n))
       b = cross n t
       jx = hash (k * 2 + 1); jy = hash (k * 2 + 2)
-      grid = [((fromIntegral i + jx) / 4, (fromIntegral j + jy) / 4) | i <- [0 .. 3 :: Int], j <- [0 .. 3 :: Int]]
+      ci = cell .&. 1; cj = cell `shiftR` 1
+      -- The i-th of this subpixel's four grid points, in 0..1 squared.
+      gridU i = (fromIntegral (ci + 2 * (i .&. 1)) + jx) / 4 :: Double
+      gridW i = (fromIntegral (cj + 2 * (i `shiftR` 1)) + jy) / 4 :: Double
       matte = (1 / pi) *^ matDiffuse m
-      fromLight (li, reaches) = reaches p *^ vsum
-        [ (cosl * dA / d2) *^ mulV (lightRadiance li) (specular m t b n v l ^+^ (max 0 (dot n l) *^ matte))
-        | (u, w) <- grid
-        , let q = lightCentre li ^+^ (((2 * u - 1) * lightHalfX li) *^ lightX li) ^+^ (((2 * w - 1) * lightHalfY li) *^ lightY li)
-        , let toL = q ^-^ p
-        , let d2 = dot toL toL
-        , let l = (1 / sqrt d2) *^ toL
-        , let cosl = negate (dot (lightFacing li) l)
-        , cosl > 0 ]
-        where dA = 4 * lightHalfX li * lightHalfY li / 16
+      hasMatte = matDiffuse m /= zero
+      fromLight (li, reaches) =
+        let dA = lightHalfX li * lightHalfY li        -- a quarter of the area per point
+            go :: Int -> V3 -> V3
+            go !i !acc
+              | i >= 4 = acc
+              | otherwise =
+                  let q = lightCentre li ^+^ (((2 * gridU i - 1) * lightHalfX li) *^ lightX li)
+                                         ^+^ (((2 * gridW i - 1) * lightHalfY li) *^ lightY li)
+                      toL = q ^-^ p
+                      d2 = dot toL toL
+                      l = (1 / sqrt d2) *^ toL
+                      cosl = negate (dot (lightFacing li) l)
+                      surface = if hasMatte then specular m t b n v l ^+^ (max 0 (dot n l) *^ matte) else specular m t b n v l
+                  in if cosl > 0 then go (i + 1) (acc ^+^ ((cosl * dA / d2) *^ mulV (lightRadiance li) surface))
+                     else go (i + 1) acc
+        in reaches p *^ go 0 zero
       alpha = max 1e-4 (matRoughness m * matRoughness m)
       g1 c = 2 * c / (c + sqrt (alpha * alpha + (1 - alpha * alpha) * c * c))
-      fromWorld = (1 / 16) *^ vsum
-        [ mulV (worldAt l) ((g1 nl * g1 nv * vh / (nv * nh)) *^ fresnel m vh)
-        | (u1, u2) <- grid
-        , let th = atan (alpha * sqrt (u1 / (1 - u1 + 1e-9)))
-        , let ph = 2 * pi * u2
-        , let h = normalize ((sin th * cos ph) *^ t ^+^ (sin th * sin ph) *^ b ^+^ cos th *^ n)
-        , let vh = dot v h
-        , let l = (2 * vh) *^ h ^-^ v
-        , let nl = dot n l; nv = max 1e-4 (dot n v); nh = max 1e-4 (dot n h)
-        , vh > 0, nl > 0 ]
+      nv = max 1e-4 (dot n v)
+      lobe :: Int -> V3 -> V3
+      lobe !i !acc
+        | i >= 4 = 0.25 *^ acc
+        | otherwise =
+            let u1 = gridU i
+                th = atan (alpha * sqrt (u1 / (1 - u1 + 1e-9)))
+                ph = 2 * pi * gridW i
+                h = normalize ((sin th * cos ph) *^ t ^+^ (sin th * sin ph) *^ b ^+^ cos th *^ n)
+                vh = dot v h
+                l = (2 * vh) *^ h ^-^ v
+                nl = dot n l
+                nh = max 1e-4 (dot n h)
+            in if vh > 0 && nl > 0
+                 then lobe (i + 1) (acc ^+^ mulV (worldAt l) ((g1 nl * g1 nv * vh / (nv * nh)) *^ fresnel m vh))
+                 else lobe (i + 1) acc
       -- A uniform sky of radiance L gives a matte surface albedo * L.
-      sky = (1 / 5) *^ vsum (map worldAt (n : [normalize (n ^+^ (0.8 *^ d)) | d <- [t, b, negate 1 *^ t, negate 1 *^ b]]))
-      ambient = if matDiffuse m == zero then zero else ao *^ mulV (matDiffuse m) sky
-  in vsum (fromWorld : ambient : map fromLight ls)
+      tilted d = worldAt (normalize (n ^+^ (0.8 *^ d)))
+      sky = 0.2 *^ (worldAt n ^+^ tilted t ^+^ tilted b ^+^ tilted (negate 1 *^ t) ^+^ tilted (negate 1 *^ b))
+      ambient = if hasMatte then ao *^ mulV (matDiffuse m) sky else zero
+  in foldl' (\acc light -> acc ^+^ fromLight light) (lobe 0 zero ^+^ ambient) ls
 
-shadeObject :: (V3 -> V3) -> [(Light, V3 -> Double)] -> Double -> Int -> Object -> V3 -> V3 -> V3 -> V3
-shadeObject worldAt ls ao k o p n v =
+shadeObject :: (V3 -> V3) -> [(Light, V3 -> Double)] -> Double -> Int -> Int -> Object -> V3 -> V3 -> V3 -> V3
+shadeObject worldAt ls ao k cell o p n v =
   let hint = objWorldDir o (objTangent o (objLocal o p))
-  in shade (objMaterial o) worldAt ls ao k hint p (bumped o p n) v
+  in shade (objMaterial o) worldAt ls ao k cell hint p (bumped o p n) v
 
 -- Rasterizing ---------------------------------------------------------------------
 
@@ -195,13 +218,16 @@ shadowMap tris centre radius light =
             z = dot d (camForward cam)
             x = fromIntegral size / 2 + focal * dot d (camRight cam) / z
             y = fromIntegral size / 2 - focal * dot d (camUp cam) / z
-            lit (dx, dy) =
-              let ix = floor (x + dx) :: Int; iy = floor (y + dy) :: Int
+            lit :: Int -> Double
+            lit i =
+              let ix = floor (x + 1.5 * fromIntegral (i `mod` 3 - 1)) :: Int
+                  iy = floor (y + 1.5 * fromIntegral (i `div` 3 - 1)) :: Int
               in if ix < 0 || iy < 0 || ix >= size || iy >= size then 1
-                 else if z <= depths U.! (iy * size + ix) + bias then 1 else 0 :: Double
-        in if z <= 0 then 1 else sum (map lit taps) / 9
+                 else if z <= depths U.! (iy * size + ix) + bias then 1 else 0
+            go :: Int -> Double -> Double
+            go !i !acc = if i >= 9 then acc / 9 else go (i + 1) (acc + lit i)
+        in if z <= 0 then 1 else go 0 0
   in reaches
-  where taps = [(dx, dy) | dx <- [-1.5, 0, 1.5], dy <- [-1.5, 0, 1.5]]
 
 -- The frame -----------------------------------------------------------------------
 
@@ -243,19 +269,22 @@ renderScene w h scene =
             let z = max 1e-6 (dot (p ^-^ camPosition cam) (camForward cam))
                 rpx = focal * reach / z
                 spin = 2 * pi * hash (k * 3 + 7)
-                blocked =
-                  [ if hgt > 0.08 * reach && dist < 2.5 * reach then 1 - dist / (2.5 * reach) else 0 :: Double
-                  | i <- [0 .. 11 :: Int]
-                  , let r = rpx * sqrt ((fromIntegral i + 0.5) / 12)
-                  , let a = spin + fromIntegral i * 2.39996
-                  , let x = px + round (r * cos a); y = py + round (r * sin a)
-                  , x >= 0, y >= 0, x < bw, y < bh
-                  , let nz = gDepth visible U.! (y * bw + x)
-                  , nz < 1e29
-                  , let q = camPosition cam ^+^ (nz *^ dirAt x y)
-                  , let hgt = dot (q ^-^ p) n
-                  , let dist = norm (q ^-^ p) ]
-            in 1 - sceneOcclusion scene * min 1 (2 * sum blocked / 12)
+                taps = 8 :: Int
+                go :: Int -> Double -> Double
+                go !i !acc
+                  | i >= taps = acc
+                  | otherwise =
+                      let r = rpx * sqrt ((fromIntegral i + 0.5) / fromIntegral taps)
+                          a = spin + fromIntegral i * 2.39996
+                          x = px + round (r * cos a); y = py + round (r * sin a)
+                      in if x < 0 || y < 0 || x >= bw || y >= bh then go (i + 1) acc else
+                           let nz = gDepth visible U.! (y * bw + x)
+                               q = camPosition cam ^+^ (nz *^ dirAt x y)
+                               hgt = dot (q ^-^ p) n
+                               dist = norm (q ^-^ p)
+                           in if nz < 1e29 && hgt > 0.08 * reach && dist < 2.5 * reach
+                                then go (i + 1) (acc + 1 - dist / (2.5 * reach)) else go (i + 1) acc
+            in 1 - sceneOcclusion scene * min 1 (2 * go 0 0 / fromIntegral taps)
       -- The floor's reflection: the objects mirrored through z = 0, seen by
       -- this camera, lit by the mirrored studio.
       mirrored = [ o { objMesh = transform flipZ flipZ (objMesh o), objLocal = objLocal o . flipZ, objWorldDir = flipZ . objWorldDir o }
@@ -266,15 +295,26 @@ renderScene w h scene =
       mirrorBuffer = rasterize bw bh focal cam mTris
       mirrorColour k = case surfaceAt mTris mirrorBuffer k of
         Nothing -> Nothing
-        Just (i, p, n) -> Just (shadeObject (world . flipZ) mirrorLights 1 k (mOwners V.! i) p n (normalize (camPosition cam ^-^ p)))
+        Just (i, p, n) -> Just (shadeObject (world . flipZ) mirrorLights 1 k (cellOf k) (mOwners V.! i) p n (normalize (camPosition cam ^-^ p)))
       mirrorColours = case sceneFloor scene of
         Just _ -> V.generate (bw * bh) mirrorColour
         Nothing -> V.empty
+      -- The reflection is only ever seen blurred, so it is read (and, being
+      -- lazy, shaded) on every second subpixel each way.
       blurredMirror px py =
-        let samples = [c | dy <- [-4, -2 .. 4], dx <- [-4, -2 .. 4]
-                         , let x = px + dx; y = py + dy, x >= 0, y >= 0, x < bw, y < bh
-                         , Just c <- [mirrorColours V.! (y * bw + x)]]
-        in if null samples then Nothing else Just ((1 / 25) *^ vsum samples)
+        let go :: Int -> Int -> V3 -> (Int, V3)
+            go !i !count !acc
+              | i >= 25 = (count, acc)
+              | otherwise =
+                  let x = ((px + 2 * (i `mod` 5 - 2)) `div` 2) * 2
+                      y = ((py + 2 * (i `div` 5 - 2)) `div` 2) * 2
+                  in if x < 0 || y < 0 || x >= bw || y >= bh then go (i + 1) count acc else
+                       case mirrorColours V.! (y * bw + x) of
+                         Just c -> go (i + 1) (count + 1) (acc ^+^ c)
+                         Nothing -> go (i + 1) count acc
+        in case go 0 0 zero of
+             (0, _) -> Nothing
+             (_, total) -> Just ((1 / 25) *^ total)
       floorColour fl px py k d@(V3 _ _ dz) =
         let o = camPosition cam
             V3 _ _ oz = o
@@ -286,19 +326,21 @@ renderScene w h scene =
             V3 f0 _ _ = matF0 m
             mirrorWeight = f0 + (1 - f0) * (1 - max 0 (dot n v)) ** 5
             glossy = case blurredMirror px py of
-              Just c -> mirrorWeight *^ c ^+^ shade m (const zero) (map unshade floorLights) 1 k (V3 1 0 0) p n v
-              Nothing -> shade m world floorLights 1 k (V3 1 0 0) p n v
+              Just c -> mirrorWeight *^ c ^+^ shade m (const zero) (map unshade floorLights) 1 k (cellOf k) (V3 1 0 0) p n v
+              Nothing -> shade m world floorLights 1 k (cellOf k) (V3 1 0 0) p n v
             pool = vsum
               [ (reaches p * max 0 (dot n l) * max 0 (negate (dot (lightFacing li) l)) * (4 * lightHalfX li * lightHalfY li) / dd) *^ lightRadiance li
               | (li, reaches) <- floorLights, let toL = lightCentre li ^-^ p, let dd = dot toL toL, let l = normalize toL ]
             sky = occlusion px py k p n *^ world n
         in glossy ^+^ ((floorDiffuse fl / pi) *^ pool) ^+^ (floorDiffuse fl *^ sky)
       unshade (l, _) = (l, const 1)
+      -- Which of its pixel's four subpixels k is (see 'shade').
+      cellOf k = (k `mod` bw) .&. 1 + 2 * ((k `div` bw) .&. 1)
       pixelColour px py =
         let k = py * bw + px
             d@(V3 _ _ dz) = normalize (dirAt px py)
         in case surfaceAt tris visible k of
-             Just (i, p, n) -> shadeObject world ls (occlusion px py k p n) k (owners V.! i) p n (negate 1 *^ d)
+             Just (i, p, n) -> shadeObject world ls (occlusion px py k p n) k (cellOf k) (owners V.! i) p n (negate 1 *^ d)
              Nothing -> case sceneFloor scene of
                Just fl | dz < 0, V3 _ _ oz <- camPosition cam, oz > 0 -> floorColour fl px py k d
                _ -> sceneBackdrop scene d

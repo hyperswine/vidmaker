@@ -48,12 +48,12 @@ executable vidmaker-screw
   import:          shared
   main-is:         Main.hs
   hs-source-dirs:  examples/screw
-  ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N"
+  ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N -A64m"
   build-depends:   base, vidmaker
 
 executable vidmaker-lift
   import:          shared
   main-is:         Main.hs
   hs-source-dirs:  examples/lift
-  ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N"
+  ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N -A64m"
   build-depends:   base, vidmaker
