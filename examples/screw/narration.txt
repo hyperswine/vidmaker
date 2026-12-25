@@ -1,0 +1,10 @@
+# The screw cinematic's narration. Each phrase is said while its subject fills
+# the frame (threads 2-10 s, knurled head 12-15 s, hex socket 16-21 s, whole
+# screw from 22 s), and nothing is spoken across the impact at 20 s.
+1.0 | Behold.
+3.2 | A thread pitch of half a millimetre.
+7.8 | M three, by eight. Three millimetres across. Eight millimetres long.
+13.2 | A knurled head.
+16.3 | A hex socket, two and a half millimetres wide.
+22.3 | Stainless steel. Machined to perfection.
+26.3 | The greatest screw ever made.

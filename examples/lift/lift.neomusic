@@ -1,0 +1,42 @@
+-- "How it works": a light, steady bed for the screw lift explainer.
+-- 120 BPM, 27 bars of 4 = 54 s. C major, a four-bar loop (C, Am, F, G) that
+-- gains a layer each time round: marimba and pizzicato, then piano, strings
+-- and a glockenspiel, ending on C.
+--
+-- Recordings: VSCO 2 CE (CC0) and the Salamander piano, via
+-- neomusic/examples/neomusic. Room: Jack Lyons Concert Hall (OpenAIR, CC BY 4.0).
+-- Render with NEOMUSIC_SAMPLES=<neomusic-samples>:<neomusic>/examples/neomusic
+tempo 120
+tuning 12 at C4
+meter 4
+key C
+
+sound mallet  = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 0.6) sampled "vsco/marimba.sfz"
+sound pluckS  = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 0.8) sampled "vsco/cello-pizz.sfz"
+sound felt    = gain ((0.55 + 0.45 * velocity) * adsr 0.002 0 1 0.55) sampled "acoustic/salamander.sfz"
+              + releases "acoustic/salamander.sfz"
+sound section = gain (velocity * adsr 0.3 0 1 0.9) sampled "vsco/strings.sfz"
+sound bell    = gain ((0.4 + 0.6 * velocity) * adsr 0.001 0 1 1.5) sampled "vsco/glockenspiel.sfz"
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.28 predelay 0
+master rate 48000 bits 24 peak 0.89 tail 3
+
+instrument marimba = mallet gain 2.5 pan -0.2 send 0.3
+instrument pizz    = pluckS gain 1.6 pan 0.15 send 0.3
+instrument piano   = felt gain 0.7 pan 0.2 send 0.35
+instrument strings = section gain 0.36 send 0.5
+instrument glock   = bell gain 6.0 pan -0.3 send 0.45
+
+-- One bar of eighths over a triad, and a bass bar on beats one and three.
+run #a #b #c = [a b c b [a + 12] c b c]:1/2
+low #r #f = [r:2 f:2]
+loop = run 0 4 7  run -3 0 4  run -7 -3 0  run -5 -1 2
+walk = low -24 -17  low -15 -20  low -19 -12  low -17 -22
+chords = (0 4 7):4 (-3 0 4):4 (-7 0 5):4 (-5 2 7):4
+pad = (-12 0 4 7):4 (-15 -3 0 4):4 (-19 -7 0 5):4 (-17 -5 2 7):4
+stars = 28:2 31:2  28:2 33:2  29:2 33:2  31:2 26:2
+
+marimba: humanize 1 [vel 0.5 [run 0 4 7 run 0 4 7] vel 0.6 [loop loop] vel 0.7 [loop loop loop loop] vel 0.6 [(0 4 7 12):4]]
+pizz:    humanize 2 [_:8 vel 0.6 [walk walk] vel 0.7 [walk walk walk walk] vel 0.7 [-24:4]]
+piano:   humanize 3 [_:24 vel 0.45 [chords] vel 0.5 [chords chords chords chords] vel 0.5 [pedal [(-12 0 4 7 12):4]]]
+strings: humanize 4 [_:40 cresc 0.3 0.6 [pad] vel 0.6 [pad pad] cresc 0.6 0.8 [pad] vel 0.7 [(-12 0 4 7 12):4]]
+glock:   humanize 5 [_:56 vel 0.5 [stars stars stars] vel 0.6 [36:4]]

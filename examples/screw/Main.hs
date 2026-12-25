@@ -17,7 +17,7 @@ hover :: Double
 hover = 2.5
 
 stainless :: Material
-stainless = Material (V3 0.70 0.69 0.67) 0.2 0.35 0.03
+stainless = (metal (V3 0.70 0.69 0.67) 0.2) { matAnisotropy = 0.35, matBump = 0.03 }
 
 -- | A dark studio gradient: black below the horizon, a faint blue-grey above.
 studio :: V3 -> V3
@@ -34,7 +34,9 @@ scene music screw t = Scene
   , sceneLights = lights
   , sceneWorld = \d -> ramp (2.5, 0) (5.5, 1) t *^ studio d
   , sceneCamera = lookAt (rotZ (deg (key orbit)) (V3 0 (negate (key radius)) (key height))) (V3 0 0 (key focus)) 50
+  , sceneBackdrop = const zero
   , sceneExposure = 1
+  , sceneOcclusion = 0
   }
   where
     beat = beatTime music

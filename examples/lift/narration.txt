@@ -1,0 +1,9 @@
+# The screw lift explainer's narration: one phrase per shot (see `shots` in Main.hs).
+0.8 | This is a screw lift. One small motor raises a platform on three lead screws.
+9.3 | The motor sits under one corner. It turns a large pulley, with ninety teeth.
+16.3 | A toothed belt carries that motion to three small pulleys, one under each screw.
+22.6 | They have thirty teeth, so each screw turns three times for every turn of the motor.
+29.3 | Each screw has a four start thread. The platform rides up it, twelve millimetres a turn.
+37.8 | Two guide rods stop the platform from turning, so the screws only set its height.
+45.3 | Because one belt drives all three screws, the platform stays level.
+50.8 | Half a turn of the motor. Eighteen millimetres of lift.

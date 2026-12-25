@@ -13,6 +13,7 @@ extra-doc-files: README.md
 extra-source-files:
   examples/screw/screw.coscad
   examples/screw/screw-rise.neomusic
+  examples/lift/lift.coscad
 
 common shared
   default-language: Haskell2010
@@ -47,5 +48,12 @@ executable vidmaker-screw
   import:          shared
   main-is:         Main.hs
   hs-source-dirs:  examples/screw
+  ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N"
+  build-depends:   base, vidmaker
+
+executable vidmaker-lift
+  import:          shared
+  main-is:         Main.hs
+  hs-source-dirs:  examples/lift
   ghc-options:     -O2 -threaded -rtsopts "-with-rtsopts=-N"
   build-depends:   base, vidmaker

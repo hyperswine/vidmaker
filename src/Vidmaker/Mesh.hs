@@ -1,6 +1,6 @@
 -- | Triangle meshes with smoothed normals, compiled from CoScad sources.
 module Vidmaker.Mesh
-  ( Tri (..), Mesh, loadCoscad, compileCoscad, fromTriangles, triangleCount, transform
+  ( Tri (..), Mesh, loadCoscad, loadCoscadPart, compileCoscad, fromTriangles, triangleCount, transform
   ) where
 
 import Control.Exception (IOException, try)
@@ -57,9 +57,12 @@ compileCoscad path = do
   source <- try (readFile path) :: IO (Either IOException String)
   case source of
     Left e -> pure (Left (path ++ ": " ++ show e))
-    Right text -> case parseProgramNamed path text of
-      Left err -> pure (Left err)
-      Right (_, shape) -> fmap (map tri) <$> nativeCSGMesh shape
+    Right text -> compileText path text
+
+compileText :: FilePath -> String -> IO (Either String [(V3, V3, V3)])
+compileText name text = case parseProgramNamed name text of
+  Left err -> pure (Left err)
+  Right (_, shape) -> fmap (map tri) <$> nativeCSGMesh shape
   where
     tri (a, b, c) = (v a, v b, v c)
     v (x, y, z) = V3 x y z
@@ -69,23 +72,41 @@ compileCoscad path = do
 -- The cache stores raw doubles in this machine's byte order.
 loadCoscad :: FilePath -> FilePath -> IO (Either String Mesh)
 loadCoscad cacheDir path = do
-  source <- try (B.readFile path) :: IO (Either IOException B.ByteString)
+  source <- try (readFile path) :: IO (Either IOException String)
   case source of
     Left e -> pure (Left (path ++ ": " ++ show e))
-    Right bytes -> do
-      let cached = cacheDir </> (takeBaseName path ++ "-" ++ showHex (fnv bytes) "" ++ ".tris")
-      hit <- doesFileExist cached
-      if hit then Right . fromTriangles <$> readTriangles cached else do
-        compiled <- compileCoscad path
-        case compiled of
-          Left err -> pure (Left err)
-          Right faces -> do
-            createDirectoryIfMissing True cacheDir
-            BL.writeFile (cached ++ ".tmp") (BB.toLazyByteString (foldMap put faces))
-            renameFile (cached ++ ".tmp") cached
-            pure (Right (fromTriangles faces))
+    Right text -> cached cacheDir (takeBaseName path) path text
+
+-- | One piece of a larger model: the file compiled with its @main@ line
+-- replaced by @main = expression@. A model that draws a whole machine can
+-- then give each moving part as its own mesh, in the part's own axes.
+loadCoscadPart :: FilePath -> FilePath -> String -> String -> IO (Either String Mesh)
+loadCoscadPart cacheDir path name expression = do
+  source <- try (readFile path) :: IO (Either IOException String)
+  case source of
+    Left e -> pure (Left (path ++ ": " ++ show e))
+    Right text
+      | any isMain (lines text) ->
+          cached cacheDir (takeBaseName path ++ "-" ++ name) (path ++ " (" ++ name ++ ")")
+            (unlines [if isMain l then "main = " ++ expression else l | l <- lines text])
+      | otherwise -> pure (Left (path ++ ": no line starting with 'main ='"))
+  where isMain l = take 6 l == "main =" || take 5 l == "main="
+
+cached :: FilePath -> String -> FilePath -> String -> IO (Either String Mesh)
+cached cacheDir base name text = do
+  let file = cacheDir </> (base ++ "-" ++ showHex (fnv text) "" ++ ".tris")
+  hit <- doesFileExist file
+  if hit then Right . fromTriangles <$> readTriangles file else do
+    compiled <- compileText name text
+    case compiled of
+      Left err -> pure (Left err)
+      Right faces -> do
+        createDirectoryIfMissing True cacheDir
+        BL.writeFile (file ++ ".tmp") (BB.toLazyByteString (foldMap put faces))
+        renameFile (file ++ ".tmp") file
+        pure (Right (fromTriangles faces))
   where
-    fnv = B.foldl' (\h b -> (h `xor` fromIntegral b) * 1099511628211) (14695981039346656037 :: Word64)
+    fnv = foldl (\h c -> (h `xor` fromIntegral (fromEnum c)) * 1099511628211) (14695981039346656037 :: Word64)
     put (a, b, c) = foldMap (\(V3 x y z) -> BE.doubleHost x <> BE.doubleHost y <> BE.doubleHost z) [a, b, c]
 
 readTriangles :: FilePath -> IO [(V3, V3, V3)]

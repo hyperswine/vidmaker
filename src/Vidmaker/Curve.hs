@@ -1,5 +1,5 @@
 -- | Values over time: keyframes and easings. Time is in seconds.
-module Vidmaker.Curve (spline, linear, smoothstep, ramp) where
+module Vidmaker.Curve (spline, linear, eased, smoothstep, ramp) where
 
 -- | Catmull-Rom through @(time, value)@ keys, sorted by time: smooth through
 -- every key without stopping at it. Held flat before the first and after the
@@ -39,3 +39,17 @@ smoothstep a b t = let u = max 0 (min 1 ((t - a) / (b - a))) in u * u * (3 - 2 *
 -- | From @v0@ at time @a@ to @v1@ at time @b@, eased, held outside.
 ramp :: (Double, Double) -> (Double, Double) -> Double -> Double
 ramp (a, v0) (b, v1) t = v0 + (v1 - v0) * smoothstep a b t
+
+-- | Between keys, ease out of one and into the next (no overshoot): a move
+-- that comes to rest at every key. Held flat outside the keys.
+eased :: [(Double, Double)] -> Double -> Double
+eased keys t = case keys of
+  [] -> 0
+  (t0, v0) : _ | t <= t0 -> v0
+  _ -> go keys
+  where
+    go ((t0, v0) : more@((t1, v1) : _))
+      | t <= t1 = v0 + (v1 - v0) * smoothstep t0 t1 t
+      | otherwise = go more
+    go [(_, v)] = v
+    go [] = 0

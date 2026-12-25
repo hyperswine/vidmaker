@@ -15,13 +15,18 @@ score:
 No Blender, OpenSCAD or Python is involved. CoScad and NeoMusic are compiled
 in from the commits pinned in `cabal.project`, so each video is one program.
 
-## Build and run the example
+## Build and run the examples
 
 Needs GHC 9.8 and cabal 3.10 or newer, a C++ compiler (for CoScad's vendored
 kernel), and `ffmpeg` on PATH. Cabal fetches the two pinned repositories itself.
 
-The example is the M3x8 screw cinematic: 30 seconds, a stainless socket head
-screw over a glossy floor, cut to an orchestral score.
+There are two examples:
+
+- **`vidmaker-screw`**: the M3x8 screw cinematic. 30 seconds, a stainless socket
+  head screw over a glossy floor, cut to an orchestral score.
+- **`vidmaker-lift`**: how a screw lift works. 56 seconds of CoScad's GT2 screw
+  lift running (a motor, a belt, three lead screws and a platform, each part
+  moved by the machine's own ratios) with the camera visiting each part.
 
 ```sh
 cabal build all
@@ -30,8 +35,9 @@ cabal run vidmaker-screw -- frame 600 hero.png        # one still
 cabal run vidmaker-screw -- render screw.mp4          # all 720 frames, music, encode
 ```
 
-Run from the repository root: the example reads `examples/screw/`. Its score
-uses recorded instruments, so `NEOMUSIC_SAMPLES` must name NeoMusic's sample
+`vidmaker-lift` takes the same commands. Run from the repository root: the
+examples read `examples/`. Their scores
+use recorded instruments, so `NEOMUSIC_SAMPLES` must name NeoMusic's sample
 library and its SFZ maps (see NeoMusic's README).
 
 Measured on a Mac mini M4 at the default 768x432:
@@ -52,6 +58,23 @@ cabal run vidmaker-screw -- render screw.mp4 +RTS -N4          # use 4 cores (de
 machine can be copied in before encoding. Delete the directory after changing
 the scene or the size.
 
+## Narration
+
+`tools/voiceover.sh` adds a spoken narration, mixed with the music:
+
+```sh
+tools/voiceover.sh screw.mp4 out/frames/music.wav examples/screw/narration.txt screw-voiceover.mp4
+```
+
+- The script is a text file of `START_SECONDS | phrase` lines.
+  `tools/narrate.py` speaks each phrase with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx)
+  (open weights, Apache 2.0), run through `uv`. Put its two model files
+  (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, about 350 MB, from the kokoro-onnx
+  releases) in `~/.cache/kokoro`.
+- The voice is equalised and compressed, and the music ducks under it. The
+  settings (music level, ducking, voice level and style) are environment
+  variables, listed at the top of the script.
+
 ## Writing a video
 
 ```haskell
@@ -70,8 +93,9 @@ main = do
         , sceneFloor = Just (Floor (gloss 0.17) 0.004)
         , sceneLights = [areaLight (V3 30 (-30) 25) (V3 0 0 5) (5, 50) 0.1 (V3 1 1 1)]
         , sceneWorld = const (V3 0.02 0.02 0.03)
+        , sceneBackdrop = const zero
         , sceneCamera = lookAt (V3 0 (-40) (spline [(0, 5), (beatTime music 16, 20)] t)) (V3 0 0 5) 50
-        , sceneExposure = 1 } }
+        , sceneExposure = 1, sceneOcclusion = 0 } }
 ```
 
 `examples/screw/Main.hs` is the full example.
@@ -79,9 +103,9 @@ main = do
 | Module | Contents |
 |---|---|
 | `Vidmaker.Vec` | 3-vectors. Lengths are millimetres, z is up |
-| `Vidmaker.Curve` | values over seconds: `spline` (Catmull-Rom keys), `linear`, `ramp`, `smoothstep` |
-| `Vidmaker.Mesh` | `loadCoscad` (compile and cache a part), smoothed normals with creases kept sharp |
-| `Vidmaker.Scene` | `Object`, `Material`, `areaLight` (watts, as Blender), `Floor`, `lookAt`, `Scene` |
+| `Vidmaker.Curve` | values over seconds: `spline` (Catmull-Rom keys), `eased` (rest at each key), `linear`, `ramp`, `smoothstep` |
+| `Vidmaker.Mesh` | `loadCoscad` (compile and cache a part), `loadCoscadPart` (one piece of a larger model, by replacing its `main`), smoothed normals with creases kept sharp |
+| `Vidmaker.Scene` | `Object`, `Material` (`metal`, `plastic`, `gloss`), `areaLight` (watts, as Blender), `Floor`, `lookAt`, `Scene` |
 | `Vidmaker.Render` | `renderScene`: a scene to an image |
 | `Vidmaker.Music` | `loadMusic`, `beatTime` (seconds at a written beat), `writeMusic` |
 | `Vidmaker.Video` | `Video`, `renderFrames` (parallel, resumable), `encode`, `videoMain` (the command line) |
@@ -91,23 +115,30 @@ main = do
 A rasterizer, not a path tracer:
 
 - visibility by z-buffer, 2x2 supersampled;
-- surfaces are anisotropic GGX microfacets with Blender's roughness and
-  anisotropy mappings, Smith shadowing and Schlick Fresnel;
+- surfaces are a matte colour under anisotropic GGX microfacets with Blender's
+  roughness and anisotropy mappings, Smith shadowing and Schlick Fresnel;
 - each rectangular area light is integrated over its area (16 jittered points),
   and the world is sampled along the reflection lobe;
 - an optional fine bump, fixed to the object, gives a machined finish;
+- lights marked `lightShadow` cast shadows (a 1024 x 1024 shadow map each,
+  softened over nine texels);
+- `sceneOcclusion` darkens creases and the ground under parts, from the
+  visible depth around each point;
 - the floor mirrors a second, flipped pass of the objects, blurred;
 - a filmic tone map (ACES fit) and sRGB.
 
-Not modelled yet: objects shadowing or reflecting each other, depth of field,
-motion blur, textures, transparent or diffuse materials. Renders are
+Not modelled yet: objects reflecting each other, depth of field, motion blur,
+textures and transparent materials. Shadows come from each light's centre, so
+they don't widen with a large light as real ones do. Renders are
 deterministic.
 
 ## Limits
 
-- **Frames need the score's samples.** Beat times come from the loaded score,
-  and NeoMusic loads a score's recordings with it, so even `frames` needs
-  `NEOMUSIC_SAMPLES` when the score uses recorded instruments.
+- **Beat times need the score's samples.** NeoMusic loads a score's recordings
+  with it, so a video that places keys with `beatTime` (the screw) needs
+  `NEOMUSIC_SAMPLES` even for `frames`. A video timed in seconds can load its
+  music only for `render` (the lift does), and then its frames can be rendered
+  on a machine without the samples.
 - **Scenes are Haskell values.** There is no `.vid` text format yet.
 - **The mesh cache** stores raw doubles in the machine's byte order: don't
   share `.vidmaker-cache/` between different architectures.
