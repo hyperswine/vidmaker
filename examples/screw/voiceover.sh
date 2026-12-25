@@ -10,8 +10,8 @@
 #   DUCK_THRESHOLD=0.02       voice level above which the music ducks (lower = more often)
 #   DUCK_RATIO=3              how hard it ducks (1 = not at all)
 #   VOICE_GAIN=4              voice level, as a factor (0 = music only, still ducked)
-#   VOICE_STYLE=hall|close    hall: a faint echo, as if in the room with the orchestra;
-#                             close: dry, with a low-end lift, as if close to the microphone
+#   VOICE_STYLE=close|hall    close: dry, with a low-end lift, as if close to the microphone;
+#                             hall: a faint echo, as if in the room with the orchestra
 #
 # The defaults are the voice-forward mix: in the loudest passage the voice
 # measures about 6.5 dB above the music.
@@ -26,7 +26,7 @@ in=${1:-out/screw.mp4}
 out=${2:-out/screw-voiceover.mp4}
 script=${SCRIPT:-picture}
 voice=out/voice-$script
-case ${VOICE_STYLE:-hall} in
+case ${VOICE_STYLE:-close} in
   hall) style="aecho=0.9:0.25:70|110:0.18|0.12" ;;
   close) style="bass=g=3:f=140:w=0.7,deesser=i=0.3" ;;
   *) echo "VOICE_STYLE must be hall or close" >&2; exit 1 ;;
