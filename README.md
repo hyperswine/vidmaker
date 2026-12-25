@@ -18,7 +18,7 @@ in from the commits pinned in `cabal.project`, so each video is one program.
 ## Build and run the example
 
 Needs GHC 9.8 and cabal 3.10 or newer, a C++ compiler (for CoScad's vendored
-kernel), `ffmpeg` on PATH, and SSH access to the two pinned repositories.
+kernel), and `ffmpeg` on PATH. Cabal fetches the two pinned repositories itself.
 
 The example is the M3x8 screw cinematic: 30 seconds, a stainless socket head
 screw over a glossy floor, cut to an orchestral score.
