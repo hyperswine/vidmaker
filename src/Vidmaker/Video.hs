@@ -1,6 +1,6 @@
 -- | A video: a scene for every moment, a size, and a soundtrack.
 module Vidmaker.Video
-  ( Video (..), frameCount, writeFrame, renderFrames, encode, videoMain
+  ( Video (..), Renderer (..), frameCount, writeFrame, renderFrames, encode, videoMain
   ) where
 
 import Codec.Picture (writePng)
@@ -17,6 +17,7 @@ import System.Process (callProcess)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 import Vidmaker.Music (Music, writeMusic)
+import Vidmaker.Metal (Gpu, newGpu, renderSceneGpu)
 import Vidmaker.Render (renderScene)
 import Vidmaker.Scene (Scene)
 
@@ -31,10 +32,18 @@ data Video = Video
 frameCount :: Video -> Int
 frameCount v = round (videoSeconds v * fromIntegral (videoFps v))
 
+-- | What draws the frames: the reference renderer on the CPU, or the same
+-- picture from the GPU.
+data Renderer = Cpu | Metal Gpu
+
 -- | Frame @n@ (from 1) shows the scene at time @(n - 1) / fps@.
-writeFrame :: Video -> (Int, Int) -> Int -> FilePath -> IO ()
-writeFrame v (w, h) n path =
-  writePng path (renderScene w h (videoScene v (fromIntegral (n - 1) / fromIntegral (videoFps v))))
+writeFrame :: Renderer -> Video -> (Int, Int) -> Int -> FilePath -> IO ()
+writeFrame renderer v (w, h) n path = do
+  let scene = videoScene v (fromIntegral (n - 1) / fromIntegral (videoFps v))
+  image <- case renderer of
+    Cpu -> pure (renderScene w h scene)
+    Metal gpu -> renderSceneGpu gpu w h scene
+  writePng path image
 
 framePath :: FilePath -> Int -> FilePath
 framePath dir n = dir </> printf "frame_%04d.png" n
@@ -42,8 +51,8 @@ framePath dir n = dir </> printf "frame_%04d.png" n
 -- | Render frames @from..to@ into @dir/frame_NNNN.png@, several at a time
 -- (one per capability: run with @+RTS -N@). Frames already there are kept, so
 -- an interrupted render resumes, and ranges can be split across machines.
-renderFrames :: Video -> (Int, Int) -> (Int, Int) -> FilePath -> IO ()
-renderFrames v size (from, to) dir = do
+renderFrames :: Renderer -> Video -> (Int, Int) -> (Int, Int) -> FilePath -> IO ()
+renderFrames renderer v size (from, to) dir = do
   createDirectoryIfMissing True dir
   jobs <- getNumCapabilities
   queue <- newMVar [from .. to]
@@ -58,7 +67,7 @@ renderFrames v size (from, to) dir = do
           n : _ -> do
             exists <- doesFileExist (framePath dir n)
             result <- if exists then pure (Right ())
-                      else try (writeFrame v size n (framePath dir n ++ ".tmp.png") >> renameDone n)
+                      else try (writeFrame renderer v size n (framePath dir n ++ ".tmp.png") >> renameDone n)
             case result of
               Left e -> modifyMVar_ failed (const (pure (Just ("frame " ++ show n ++ ": " ++ show (e :: SomeException))))) >> putMVar done ()
               Right () -> do
@@ -96,28 +105,35 @@ encode v dir out = do
 -- > PROG render OUT.mp4 [--size WxH] [--frames DIR]     frames, music, encode
 -- > PROG frames FROM TO DIR [--size WxH]                 only a range of frames
 -- > PROG frame N OUT.png [--size WxH]                    one still
+--
+-- Frames are drawn on the GPU where there is one; @--cpu@ uses the reference renderer.
 videoMain :: Video -> IO ()
 videoMain v = do
   args <- getArgs
-  let (size, rest) = option "--size" args
+  let cpu = "--cpu" `elem` args
+      (size, rest) = option "--size" (filter (/= "--cpu") args)
       (dir, rest') = option "--frames" rest
+      -- The GPU unless --cpu asks for the reference renderer or there is none.
+      renderer = if cpu then pure Cpu else newGpu >>= either (\why -> hPutStrLn stderr ("rendering on the CPU: " ++ why) >> pure Cpu) (pure . Metal)
   dims <- case size of
     Nothing -> pure (videoSize v)
     Just s -> maybe (die "--size takes WIDTHxHEIGHT, both even") pure (parseSize s)
   case rest' of
     ["render", out] -> do
       let frames = maybe "out/frames" id dir
-      renderFrames v dims (1, frameCount v) frames
+      r <- renderer
+      renderFrames r v dims (1, frameCount v) frames
       encode v frames out
       putStrLn ("wrote " ++ out)
     ["frames", a, b, d] | Just from <- readMaybe a, Just to <- readMaybe b, from >= 1, to <= frameCount v, from <= to ->
-      renderFrames v dims (from, to) d
-    ["frame", a, out] | Just n <- readMaybe a, n >= 1, n <= frameCount v -> writeFrame v dims n out >> putStrLn ("wrote " ++ out)
+      renderer >>= \r -> renderFrames r v dims (from, to) d
+    ["frame", a, out] | Just n <- readMaybe a, n >= 1, n <= frameCount v -> renderer >>= \r -> writeFrame r v dims n out >> putStrLn ("wrote " ++ out)
     _ -> do
       name <- getProgName
-      die (unlines [ "usage: " ++ name ++ " render OUT.mp4 [--size WxH] [--frames DIR]"
-                   , "       " ++ name ++ " frames FROM TO DIR [--size WxH]"
-                   , "       " ++ name ++ " frame N OUT.png [--size WxH]"
+      die (unlines [ "usage: " ++ name ++ " render OUT.mp4 [--size WxH] [--frames DIR] [--cpu]"
+                   , "       " ++ name ++ " frames FROM TO DIR [--size WxH] [--cpu]"
+                   , "       " ++ name ++ " frame N OUT.png [--size WxH] [--cpu]"
+                   , "frames are drawn on the GPU (Metal) where there is one; --cpu uses the reference renderer"
                    , printf "frames are 1..%d" (frameCount v) ])
   where
     option name xs = case break (== name) xs of

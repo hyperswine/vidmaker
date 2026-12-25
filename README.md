@@ -5,8 +5,8 @@ score:
 
 - **Geometry** comes from [CoScad](https://github.com/hyperswine/coscad): a
   `.coscad` part is compiled to triangles in memory by its kernel.
-- **Pictures** come from a small renderer in this repository
-  (`Vidmaker.Render`).
+- **Pictures** come from a small renderer in this repository: on the GPU
+  through Metal (`Vidmaker.Metal`), or on the CPU (`Vidmaker.Render`).
 - **Music** comes from [NeoMusic](https://github.com/hyperswine/neomusic): a
   `.neomusic` score is the soundtrack and also the clock, so cuts and camera
   keys can sit exactly on beats.
@@ -19,6 +19,8 @@ in from the commits pinned in `cabal.project`, so each video is one program.
 
 Needs GHC 9.8 and cabal 3.10 or newer, a C++ compiler (for CoScad's vendored
 kernel), and `ffmpeg` on PATH. Cabal fetches the two pinned repositories itself.
+On macOS the Metal renderer is built in; it needs only the Command Line Tools
+(the shaders are compiled when a program starts, not at build time).
 
 There are two examples:
 
@@ -43,8 +45,11 @@ library and its SFZ maps (see NeoMusic's README).
 Measured on a Mac mini M4 at the default 768x432:
 - the first run compiles the meshes (about 75 s for the screw, 15 s for the
   lift) and caches them in `.vidmaker-cache/`; later runs load them at once;
-- a frame takes 3 to 5 s on one core, and frames render in parallel: 8 lift
-  frames took 10.7 s on all cores (4 fast, 6 slow), about 1.3 s a frame.
+- on the GPU (the default on a Mac) the lift's 1344 frames took 45 s, about
+  30 frames a second; at 1920x1080, about 7 frames a second;
+- with `--cpu` a frame takes 3 to 5 s on one core, and frames render in
+  parallel: 8 lift frames took 10.7 s on all cores (4 fast, 6 slow), about
+  1.3 s a frame.
 
 Other commands and options:
 
@@ -52,7 +57,13 @@ Other commands and options:
 cabal run vidmaker-screw -- frames 1 240 out/frames            # only a range of frames
 cabal run vidmaker-screw -- render screw.mp4 --size 1920x1080 --frames out/hd
 cabal run vidmaker-screw -- render screw.mp4 +RTS -N4          # use 4 cores (default: all)
+cabal run vidmaker-screw -- frame 600 hero.png --cpu           # the reference renderer
 ```
+
+Frames are drawn on the GPU where there is one (macOS, through Metal), and
+otherwise on the CPU. `--cpu` asks for the CPU renderer, which is the
+reference: the GPU draws the same picture in single precision (55 to 61 dB PSNR
+against it on five test frames of the two examples).
 
 `render` keeps frames that already exist in the frames directory (default
 `out/frames`), so an interrupted render resumes, and a range rendered on another
@@ -107,9 +118,10 @@ main = do
 | `Vidmaker.Curve` | values over seconds: `spline` (Catmull-Rom keys), `eased` (rest at each key), `linear`, `ramp`, `smoothstep` |
 | `Vidmaker.Mesh` | `loadCoscad` (compile and cache a part), `loadCoscadPart` (one piece of a larger model, by replacing its `main`), smoothed normals with creases kept sharp |
 | `Vidmaker.Scene` | `Object`, `Material` (`metal`, `plastic`, `gloss`), `areaLight` (watts, as Blender), `Floor`, `lookAt`, `Scene` |
-| `Vidmaker.Render` | `renderScene`: a scene to an image |
+| `Vidmaker.Render` | `renderScene`: a scene to an image, on the CPU |
+| `Vidmaker.Metal` | `newGpu`, `renderSceneGpu`: the same image from the GPU (macOS) |
 | `Vidmaker.Music` | `loadMusic`, `beatTime` (seconds at a written beat), `writeMusic` |
-| `Vidmaker.Video` | `Video`, `renderFrames` (parallel, resumable), `encode`, `videoMain` (the command line) |
+| `Vidmaker.Video` | `Video`, `Renderer` (`Cpu` or `Metal gpu`), `renderFrames` (parallel, resumable), `encode`, `videoMain` (the command line) |
 
 ## The renderer
 
@@ -132,6 +144,14 @@ Not modelled yet: objects reflecting each other, depth of field, motion blur,
 textures and transparent materials. Shadows come from each light's centre, so
 they don't widen with a large light as real ones do. Renders are
 deterministic.
+
+The Metal renderer (`cbits/shade.metal`, driven by `cbits/vidmaker_metal.m`)
+runs the same steps as fragment shaders: shadow maps, the visible surface per
+subpixel, the mirrored objects, then one shading pass. What a scene gives as
+Haskell functions is tabulated for it each frame: the world and the backdrop
+over 128 x 256 directions (so a backdrop with fine detail is softened), and
+each object's local position and highlight direction at its vertices. It
+takes at most four shadow-casting lights.
 
 ## Limits
 
