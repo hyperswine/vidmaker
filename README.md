@@ -1,0 +1,118 @@
+# vidmaker
+
+Videos from code, in Haskell. A video is a scene as a function of time plus a
+score:
+
+- **Geometry** comes from [CoScad](https://github.com/hyperswine/coscad): a
+  `.coscad` part is compiled to triangles in memory by its kernel.
+- **Pictures** come from a small renderer in this repository
+  (`Vidmaker.Render`).
+- **Music** comes from [NeoMusic](https://github.com/hyperswine/neomusic): a
+  `.neomusic` score is the soundtrack and also the clock, so cuts and camera
+  keys can sit exactly on beats.
+- **FFmpeg** encodes the frames and the music into an MP4.
+
+No Blender, OpenSCAD or Python is involved. CoScad and NeoMusic are compiled
+in from the commits pinned in `cabal.project`, so each video is one program.
+
+## Build and run the example
+
+Needs GHC 9.8 and cabal 3.10 or newer, a C++ compiler (for CoScad's vendored
+kernel), `ffmpeg` on PATH, and SSH access to the two pinned repositories.
+
+The example is the M3x8 screw cinematic: 30 seconds, a stainless socket head
+screw over a glossy floor, cut to an orchestral score.
+
+```sh
+cabal build all
+export NEOMUSIC_SAMPLES=/path/to/neomusic-samples:/path/to/neomusic/examples/neomusic
+cabal run vidmaker-screw -- frame 600 hero.png        # one still
+cabal run vidmaker-screw -- render screw.mp4          # all 720 frames, music, encode
+```
+
+Run from the repository root: the example reads `examples/screw/`. Its score
+uses recorded instruments, so `NEOMUSIC_SAMPLES` must name NeoMusic's sample
+library and its SFZ maps (see NeoMusic's README).
+
+Measured on a Mac mini M4 at the default 768x432:
+- the first run compiles the screw's mesh (about 75 s) and caches it in
+  `.vidmaker-cache/`; later runs load it at once;
+- a frame takes about 6 s on one core.
+
+Other commands and options:
+
+```sh
+cabal run vidmaker-screw -- frames 1 240 out/frames            # only a range of frames
+cabal run vidmaker-screw -- render screw.mp4 --size 1920x1080 --frames out/hd
+cabal run vidmaker-screw -- render screw.mp4 +RTS -N4          # use 4 cores (default: all)
+```
+
+`render` keeps frames that already exist in the frames directory (default
+`out/frames`), so an interrupted render resumes, and a range rendered on another
+machine can be copied in before encoding. Delete the directory after changing
+the scene or the size.
+
+## Writing a video
+
+```haskell
+import System.Exit (die)
+import Vidmaker
+
+main :: IO ()
+main = do
+  part  <- loadCoscad ".vidmaker-cache" "part.coscad" >>= either die pure
+  music <- loadMusic "score.neomusic" >>= either die pure
+  videoMain Video
+    { videoFps = 24, videoSeconds = 30, videoSize = (768, 432)
+    , videoMusic = Just music
+    , videoScene = \t -> Scene
+        { sceneObjects = [spunAbout (deg (12 * t)) (V3 0 0 2) (object (metal (V3 0.7 0.7 0.7) 0.2) part)]
+        , sceneFloor = Just (Floor (gloss 0.17) 0.004)
+        , sceneLights = [areaLight (V3 30 (-30) 25) (V3 0 0 5) (5, 50) 0.1 (V3 1 1 1)]
+        , sceneWorld = const (V3 0.02 0.02 0.03)
+        , sceneCamera = lookAt (V3 0 (-40) (spline [(0, 5), (beatTime music 16, 20)] t)) (V3 0 0 5) 50
+        , sceneExposure = 1 } }
+```
+
+`examples/screw/Main.hs` is the full example.
+
+| Module | Contents |
+|---|---|
+| `Vidmaker.Vec` | 3-vectors. Lengths are millimetres, z is up |
+| `Vidmaker.Curve` | values over seconds: `spline` (Catmull-Rom keys), `linear`, `ramp`, `smoothstep` |
+| `Vidmaker.Mesh` | `loadCoscad` (compile and cache a part), smoothed normals with creases kept sharp |
+| `Vidmaker.Scene` | `Object`, `Material`, `areaLight` (watts, as Blender), `Floor`, `lookAt`, `Scene` |
+| `Vidmaker.Render` | `renderScene`: a scene to an image |
+| `Vidmaker.Music` | `loadMusic`, `beatTime` (seconds at a written beat), `writeMusic` |
+| `Vidmaker.Video` | `Video`, `renderFrames` (parallel, resumable), `encode`, `videoMain` (the command line) |
+
+## The renderer
+
+A rasterizer, not a path tracer:
+
+- visibility by z-buffer, 2x2 supersampled;
+- surfaces are anisotropic GGX microfacets with Blender's roughness and
+  anisotropy mappings, Smith shadowing and Schlick Fresnel;
+- each rectangular area light is integrated over its area (16 jittered points),
+  and the world is sampled along the reflection lobe;
+- an optional fine bump, fixed to the object, gives a machined finish;
+- the floor mirrors a second, flipped pass of the objects, blurred;
+- a filmic tone map (ACES fit) and sRGB.
+
+Not modelled yet: objects shadowing or reflecting each other, depth of field,
+motion blur, textures, transparent or diffuse materials. Renders are
+deterministic.
+
+## Limits
+
+- **Frames need the score's samples.** Beat times come from the loaded score,
+  and NeoMusic loads a score's recordings with it, so even `frames` needs
+  `NEOMUSIC_SAMPLES` when the score uses recorded instruments.
+- **Scenes are Haskell values.** There is no `.vid` text format yet.
+- **The mesh cache** stores raw doubles in the machine's byte order: don't
+  share `.vidmaker-cache/` between different architectures.
+- **CoScad's modules used here are not a promised API.** That is why it is
+  pinned by commit; moving the pin may need changes in `Vidmaker.Mesh`.
+
+The approach was first worked out in Playground's
+`high-level-stuff/screw-cinematic` (a Blender version, then `native/`).

@@ -1,0 +1,112 @@
+// M3x8 socket head cap screw (ISO 4762), mm, tip at z=0, head on top.
+// The same part as screw_cinematic.py's Blender mesh, from CoScad's kernel.
+// Knurl grooves are spelled out: CoScad has no polar repeat (48 x 7.5 deg).
+
+// ISO metric thread: major r 1.5, root r ~1.19, pitch 0.5; tooth base and crest widths.
+thread = thread_male 1.19 1.5 0.5 8 0.375 0.0625 96 |> z 8
+head = ⌽ 2.75 3 0.35 |> z 9.5
+socket = prism 6 1.443 1.6 |> z 9.7          // 2.5 mm across flats, 1.3 deep
+point = frustum 0 1.443 0.87 |> z 8.83      // 118 degree drill point
+groove = box 0.16 0.16 2 |> rotz 45 |> move 2.75 0 9.5
+
+k0 = groove |> rotz 0
+k1 = groove |> rotz 7.5
+k2 = groove |> rotz 15
+k3 = groove |> rotz 22.5
+k4 = groove |> rotz 30
+k5 = groove |> rotz 37.5
+k6 = groove |> rotz 45
+k7 = groove |> rotz 52.5
+k8 = groove |> rotz 60
+k9 = groove |> rotz 67.5
+k10 = groove |> rotz 75
+k11 = groove |> rotz 82.5
+k12 = groove |> rotz 90
+k13 = groove |> rotz 97.5
+k14 = groove |> rotz 105
+k15 = groove |> rotz 112.5
+k16 = groove |> rotz 120
+k17 = groove |> rotz 127.5
+k18 = groove |> rotz 135
+k19 = groove |> rotz 142.5
+k20 = groove |> rotz 150
+k21 = groove |> rotz 157.5
+k22 = groove |> rotz 165
+k23 = groove |> rotz 172.5
+k24 = groove |> rotz 180
+k25 = groove |> rotz 187.5
+k26 = groove |> rotz 195
+k27 = groove |> rotz 202.5
+k28 = groove |> rotz 210
+k29 = groove |> rotz 217.5
+k30 = groove |> rotz 225
+k31 = groove |> rotz 232.5
+k32 = groove |> rotz 240
+k33 = groove |> rotz 247.5
+k34 = groove |> rotz 255
+k35 = groove |> rotz 262.5
+k36 = groove |> rotz 270
+k37 = groove |> rotz 277.5
+k38 = groove |> rotz 285
+k39 = groove |> rotz 292.5
+k40 = groove |> rotz 300
+k41 = groove |> rotz 307.5
+k42 = groove |> rotz 315
+k43 = groove |> rotz 322.5
+k44 = groove |> rotz 330
+k45 = groove |> rotz 337.5
+k46 = groove |> rotz 345
+k47 = groove |> rotz 352.5
+
+main = thread
+  |> add head
+  |> cut socket
+  |> cut point
+  |> cut k0
+  |> cut k1
+  |> cut k2
+  |> cut k3
+  |> cut k4
+  |> cut k5
+  |> cut k6
+  |> cut k7
+  |> cut k8
+  |> cut k9
+  |> cut k10
+  |> cut k11
+  |> cut k12
+  |> cut k13
+  |> cut k14
+  |> cut k15
+  |> cut k16
+  |> cut k17
+  |> cut k18
+  |> cut k19
+  |> cut k20
+  |> cut k21
+  |> cut k22
+  |> cut k23
+  |> cut k24
+  |> cut k25
+  |> cut k26
+  |> cut k27
+  |> cut k28
+  |> cut k29
+  |> cut k30
+  |> cut k31
+  |> cut k32
+  |> cut k33
+  |> cut k34
+  |> cut k35
+  |> cut k36
+  |> cut k37
+  |> cut k38
+  |> cut k39
+  |> cut k40
+  |> cut k41
+  |> cut k42
+  |> cut k43
+  |> cut k44
+  |> cut k45
+  |> cut k46
+  |> cut k47

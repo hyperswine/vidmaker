@@ -1,0 +1,138 @@
+-- "Screw", rising: a slow bass-guitar opening that gathers an orchestra and
+-- breaks into a launch-day reveal, for the M3x8 screw cinematic. 96 BPM,
+-- 12 bars of 4 = 30 s; each section starts on one of the video's cuts.
+--
+--   bars 1-3    0-7.5 s    the bass guitar alone, a slow line ringing on
+--   bars 4-6    7.5-15 s   low strings swell in, piano arpeggios, a horn theme
+--   bars 7-8    15-20 s    ignition: brass swell, timpani and bass drive, snare
+--                          roll and tom fill, then half a beat of held breath
+--   bars 9-11   20-27.5 s  the reveal: trumpet fanfare in D major over horns,
+--                          trombones and tuba, tremolo violins, big drums, bells
+--   bar  12     27.5-30 s  D major ringing out over a timpani roll
+--
+-- D minor, revealed as D major by bVI-bVII-I (Bb, C, D).
+-- Recordings: VSCO 2 CE (CC0), Salamander piano, FashionBass, Big Rusty Drums,
+-- via neomusic/examples/neomusic. Room: Jack Lyons Concert Hall (OpenAIR, CC BY 4.0).
+-- Render with NEOMUSIC_SAMPLES=<neomusic-samples>:<neomusic>/examples/neomusic
+tempo 96
+tuning 12 at D4
+meter 4
+key F
+
+-- The bass blooms rather than plucks (the Terra II "low tide" bass): a slow
+-- attack hides each string attack, a long release lets notes overlap, and the
+-- low-pass keeps the round body. Lighter than low tide's 0.48 s / 160 Hz,
+-- because this bass also carries the opening melody.
+sound low     = gain (velocity * adsr 0.22 0.3 1 1.1) lowpass (hz 420) 0.07 sampled "bass/fashionbass.sfz"
+sound felt    = gain ((0.55 + 0.45 * velocity) * adsr 0.002 0 1 0.6) sampled "acoustic/salamander.sfz"
+              + releases "acoustic/salamander.sfz"
+sound section = gain (velocity * adsr 0.25 0 1 0.9) sampled "vsco/strings.sfz"
+sound trem    = gain ((0.5 + 0.5 * velocity) * adsr 0.08 0 1 0.7) sampled "vsco/violin-trem.sfz"
+sound spic    = gain ((0.5 + 0.5 * velocity) * adsr 0.003 0 1 0.15) sampled "vsco/cello-spic.sfz"
+sound hornS   = gain ((0.5 + 0.5 * velocity) * adsr 0.06 0 1 0.6) sampled "vsco/horn.sfz"
+sound trumpS  = gain ((0.5 + 0.5 * velocity) * adsr 0.02 0 1 0.5) sampled "vsco/trumpet.sfz"
+sound boneS   = gain ((0.5 + 0.5 * velocity) * adsr 0.04 0 1 0.6) sampled "vsco/trombone.sfz"
+sound tubaS   = gain ((0.5 + 0.5 * velocity) * adsr 0.05 0 1 0.6) sampled "vsco/tuba.sfz"
+sound timpS   = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.5) sampled "vsco/timpani.sfz"
+sound bellS   = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 3) sampled "vsco/tubular-bells.sfz"
+sound bassdrS = sampled "vsco/bass-drum.sfz"
+sound snareS  = sampled "vsco/concert-snare.sfz"
+sound cymS    = sampled "vsco/cymbals.sfz"
+sound kickS   = sampled "rock/kick.sfz"
+sound tomLS   = sampled "rock/tom-22.sfz"
+sound tomHS   = sampled "rock/tom-15.sfz"
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.38 predelay 0
+master rate 48000 bits 24 peak 0.89 tail 3 drive 1.2
+
+instrument bass    = low gain 5.6 send 0.15
+instrument piano   = felt gain 1.4 pan 0.25 send 0.4
+instrument strings = section gain 1.0 send 0.5
+instrument violins = trem gain 1.3 pan -0.25 send 0.5
+instrument cellos  = spic gain 1.4 pan 0.2 send 0.3
+instrument horn    = hornS gain 1.2 pan -0.15 send 0.55
+instrument trumpet = trumpS gain 1.75 pan 0.1 send 0.45
+instrument bone    = boneS gain 3.0 pan 0.2 send 0.45
+instrument tuba    = tubaS gain 2.4 pan 0.1 send 0.4
+instrument timp    = timpS gain 2.6 send 0.45
+instrument bells   = bellS gain 1.5 pan -0.35 send 0.6
+instrument bassdr  = bassdrS gain 1.0 send 0.4 pitch 35
+instrument snare   = snareS gain 1.0 pan 0.05 send 0.3 pitch 38
+instrument cymbal  = cymS gain 0.9 pan 0.3 send 0.4 pitch 57
+instrument kick    = kickS gain 1.4 send 0.1 pitch 36
+instrument tomL    = tomLS gain 1.3 pan -0.15 send 0.25 pitch 41
+instrument tomH    = tomHS gain 1.2 pan 0.15 send 0.25 pitch 47
+
+-- Harmony, 0 = D4: D F A is 0 3 7, Bb D F is -4 0 3, C E G is -2 2 5, G Bb D is 5 8 12.
+sDm = (-24 -12 -9 -5 0 3)
+sBb = (-28 -16 -9 -4 0 3)
+sC  = (-26 -14 -10 -7 -2 2)
+sGm = (-19 -12 -7 -4 0 5)
+sD  = (-24 -12 -8 -5 0 4)
+
+-- The reveal: a fifth up from D, a descending Bb answer, a climb through C to D.
+fanfare = 12:3/4 12:1/4 19:2 21:1/2 23:1/2
+          24:2 22:1/2 20:1/2 17
+          22:3/2 19:1/2 17 23
+
+-- One bar each.
+arp #a #b #c #d = [a b c d]
+drive #r = [[r [r + 12]]:1/2]*4
+beat #r #f = [r f:1/2 f:1/2 r f]           -- timpani: root, fifth answers
+tribal = [0:1/2 _:1/2 0:1/2 0:1/2 _:1/2 0:1/2 0:1/2 _:1/2]
+
+-- The bass guitar: each note swells up under the last one's release (tide),
+-- and each section breathes as one phrase. No octave jumps, no drive.
+tide x = level {0:0.6 1/3:0.85 2/3:1.1 1:1.35} [legato [x]]
+bass: humanize 1
+  [ level across {0:0.05 1/6:0.72 1/2:0.9 5/6:1 1:0.85}
+      [vel 0.7 [tide [-24:2 -17 -12  -28:2 -21 -16  -26:2 -19 -14]]]
+    level across {0:0.85 1/3:0.95 2/3:1 1:0.9}
+      [vel 0.8 [tide [-24:3/2 -17:1/2 -12 -9  -28:3/2 -21:1/2 -16 -12  -19:3/2 -12:1/2 -7 -12]]]
+    level 1.6 [vel 0.9 [level {0:0.5 1/2:0.9 1:1.5} [-28:4 -26:7/2]] _:1/2
+               vel 1 [tide [-24:4 -28:4 -26:4]]
+               vel 0.9 [level {0:1 1/2:0.8 1:0.4} [-24:4]]] ]
+
+strings: humanize 2
+  [ _:12 cresc 0.45 0.7 [sDm:4 sBb:4 sGm:4]
+    cresc 0.6 0.95 [sBb:4 sC:7/2] _:1/2
+    vel 1 [sD:4 sBb:4 sC:4] vel 0.9 [sD:4] ]
+
+piano: humanize 3
+  [ _:12 vel 0.45 [arp 0 7 12 15 arp -4 3 8 12 arp -7 0 5 8]
+    cresc 0.5 0.8 [[-4 3 8 12]:1/2*2 [-2 5 10 14 -2 5 10]:1/2 _:1/2]
+    vel 0.85 [[(-12 0)]*4 [(-16 -4)]*4 [(-14 -2)]*4]
+    vel 0.75 [pedal [(-24 -12 4 7 12 16 19):4]] ]
+
+cellos: humanize 4 [_:24 cresc 0.5 0.9 [[-16:1/2]*8 [-14:1/2]*7] _:1/2 _:16]
+
+horn: humanize 5
+  [ _:16 vel 0.7 [7:3/2 8:1/2 10:2 12:3 10]
+    cresc 0.4 1 [8:4 10:7/2] _:1/2
+    vel 0.95 [fanfare - 12] vel 0.9 [12:4] ]
+
+trumpet: humanize 6 [_:32 vel 1 [fanfare] vel 0.95 [24:4]]
+
+bone: humanize 7 [_:32 vel 0.95 [(-12 -5):4 (-16 -9):4 (-14 -7):4 (-12 -5 0):4]]
+
+tuba: humanize 8 [_:32 vel 0.95 [-24:4 -28:4 -26:4 -24:4]]
+
+violins: humanize 9 [_:32 vel 0.85 [(12 16 19 24):4 (12 15 20 24):4 (14 17 22 26):4] vel 0.8 [(12 16 19 24):4]]
+
+timp: humanize 10
+  [ _:24 cresc 0.3 0.9 [[-16:1/2]*8 [-14:1/2]*7] _:1/2
+    vel 1 [beat -12 -17 beat -16 -12 beat -14 -19]
+    cresc 0.4 1 [[-12:1/4]*12] vel 1 [-24] ]
+
+bells: [_:32 vel 1 [(0 12):4] _:8 vel 0.9 [(0 12):4]]
+
+bassdr: humanize 11 [_:32 vel 1 [0:2 0:2] vel 0.9 [[0 _ 0 _]*2] vel 1 [0:4]]
+
+snare: humanize 12 [_:28 cresc 0.15 1 [[0:1/4]*14] _:1/2 vel 0.9 [[_ 0 _ 0]*3] _:4]
+
+kick: humanize 13 [_:24 cresc 0.5 0.9 [0 0 0 0 0 0 0 0:1/2 _:1/2] vel 1 [[0 0 0:1/2 0:1/2 0]*3] vel 0.9 [0:4]]
+
+tomL: humanize 14 [_:30 vel 0.8 [0:1/4 0:1/4 _:1/2] _:1/2 _:1/2 vel 0.9 [tribal tribal tribal] _:4]
+
+tomH: humanize 15 [_:30 _:1/2 vel 0.85 [[0:1/4]*4] _:1/2 vel 0.7 [[_:1/2 0:1/2]*12] _:4]
+
+cymbal: [_:32 vel 1 [0:4] _:4 vel 0.8 [0:4] vel 0.9 [0:4]]

@@ -1,0 +1,15 @@
+-- vidmaker builds with cabal-install 3.10 or newer and GHC 9.8.
+-- CoScad (geometry) and NeoMusic (music) are compiled in from pinned commits,
+-- so the result is one statically linked program. To develop against local
+-- checkouts instead, replace the two stanzas with:
+--   packages: . ../coscad ../neomusic
+packages: .
+
+source-repository-package
+  type: git
+  location: git@github.com:hyperswine/coscad.git
+  tag: 050b2557c62bb575b9c58107a1f57f9cdb90ad72
+source-repository-package
+  type: git
+  location: git@github.com:hyperswine/neomusic.git
+  tag: 814eb853361c562f2e1bec02d220bc8eba01100d
